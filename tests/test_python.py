@@ -27,7 +27,6 @@ from ultralytics.utils import (
     WINDOWS,
     Retry,
     checks,
-    is_dir_writeable,
 )
 from ultralytics.utils.downloads import download
 from ultralytics.utils.torch_utils import TORCH_1_9, TORCH_1_13
@@ -35,8 +34,6 @@ from ultralytics.utils.torch_utils import TORCH_1_9, TORCH_1_13
 MODEL = WEIGHTS_DIR / "path with spaces" / "yolov8n.pt"  # test spaces in path
 CFG = "yolov8n.yaml"
 SOURCE = ASSETS / "bus.jpg"
-TMP = (ROOT / "../tests/tmp").resolve()  # temp directory for test files
-IS_TMP_WRITEABLE = is_dir_writeable(TMP)
 
 
 def test_model_forward():
@@ -74,10 +71,9 @@ def test_model_profile():
     _ = model.predict(im, profile=True)
 
 
-@pytest.mark.skipif(not IS_TMP_WRITEABLE, reason="directory is not writeable")
-def test_predict_txt():
+def test_predict_txt(tmp_path):
     """Test YOLO predictions with sources (file, dir, glob, recursive glob) specified in a text file."""
-    txt_file = TMP / "sources.txt"
+    txt_file = tmp_path / "sources.txt"
     with open(txt_file, "w") as f:
         for x in [ASSETS / "bus.jpg", ASSETS, ASSETS / "*", ASSETS / "**/*.jpg"]:
             f.write(f"{x}\n")
@@ -124,10 +120,10 @@ def test_predict_img():
     assert len(results) == t.shape[0]
 
 
-def test_predict_grey_and_4ch():
+def test_predict_grey_and_4ch(tmp_path):
     """Test YOLO prediction on SOURCE converted to greyscale and 4-channel images."""
     im = Image.open(SOURCE)
-    directory = TMP / "im4"
+    directory = tmp_path / "im4"
     directory.mkdir(parents=True, exist_ok=True)
 
     source_greyscale = directory / "greyscale.jpg"
@@ -163,8 +159,7 @@ def test_youtube():
 
 
 @pytest.mark.skipif(not ONLINE, reason="environment is offline")
-@pytest.mark.skipif(not IS_TMP_WRITEABLE, reason="directory is not writeable")
-def test_track_stream():
+def test_track_stream(tmp_path):
     """
     Test streaming tracking (short 10 frame video) with non-default ByteTrack tracker.
 
@@ -179,7 +174,7 @@ def test_track_stream():
     for gmc in "orb", "sift", "ecc":
         with open(ROOT / "cfg/trackers/botsort.yaml", encoding="utf-8") as f:
             data = yaml.safe_load(f)
-        tracker = TMP / f"botsort-{gmc}.yaml"
+        tracker = tmp_path / f"botsort-{gmc}.yaml"
         data["gmc_method"] = gmc
         with open(tracker, "w", encoding="utf-8") as f:
             yaml.safe_dump(data, f)
@@ -319,15 +314,15 @@ def test_predict_callback_and_setup():
         print(boxes)
 
 
-def test_results():
+def test_results(tmp_path):
     """Test various result formats for the YOLO model."""
     for m in "yolov8n-pose.pt", "yolov8n-seg.pt", "yolov8n.pt", "yolov8n-cls.pt":
         results = YOLO(WEIGHTS_DIR / m)([SOURCE, SOURCE], imgsz=160)
         for r in results:
             r = r.cpu().numpy()
             r = r.to(device="cpu", dtype=torch.float32)
-            r.save_txt(txt_file=TMP / "runs/tests/label.txt", save_conf=True)
-            r.save_crop(save_dir=TMP / "runs/tests/crops/")
+            r.save_txt(txt_file=tmp_path / "runs/tests/label.txt", save_conf=True)
+            r.save_crop(save_dir=tmp_path / "runs/tests/crops/")
             r.tojson(normalize=True)
             r.plot(pil=True)
             r.plot(conf=True, boxes=True)
@@ -357,7 +352,7 @@ def test_labels_and_crops():
 
 
 @pytest.mark.skipif(not ONLINE, reason="environment is offline")
-def test_data_utils():
+def test_data_utils(tmp_path):
     """Test utility functions in ultralytics/data/utils.py."""
     from ultralytics.data.utils import HUBDatasetStats, autosplit
     from ultralytics.utils.downloads import zip_directory
@@ -367,27 +362,27 @@ def test_data_utils():
 
     for task in "detect", "segment", "pose", "classify":
         file = Path(TASK2DATA[task]).with_suffix(".zip")  # i.e. coco8.zip
-        download(f"https://github.com/ultralytics/hub/raw/main/example_datasets/{file}", unzip=False, dir=TMP)
-        stats = HUBDatasetStats(TMP / file, task=task)
+        download(f"https://github.com/ultralytics/hub/raw/main/example_datasets/{file}", unzip=False, dir=tmp_path)
+        stats = HUBDatasetStats(tmp_path / file, task=task)
         stats.get_json(save=True)
         stats.process_images()
 
-    autosplit(TMP / "coco8")
-    zip_directory(TMP / "coco8/images/val")  # zip
+    autosplit(tmp_path / "coco8")
+    zip_directory(tmp_path / "coco8/images/val")  # zip
 
 
 @pytest.mark.skipif(not ONLINE, reason="environment is offline")
-def test_data_converter():
+def test_data_converter(tmp_path):
     """Test dataset converters."""
     from ultralytics.data.converter import coco80_to_coco91_class, convert_coco
 
     file = "instances_val2017.json"
-    download(f"https://github.com/ultralytics/yolov5/releases/download/v1.0/{file}", dir=TMP)
-    convert_coco(labels_dir=TMP, save_dir=TMP / "yolo_labels", use_segments=True, use_keypoints=False, cls91to80=True)
+    download(f"https://github.com/ultralytics/yolov5/releases/download/v1.0/{file}", dir=tmp_path)
+    convert_coco(labels_dir=tmp_path, save_dir=tmp_path / "yolo_labels", use_segments=True, use_keypoints=False, cls91to80=True)
     coco80_to_coco91_class()
 
 
-def test_data_annotator():
+def test_data_annotator(tmp_path):
     """Test automatic data annotation."""
     from ultralytics.data.annotator import auto_annotate
 
@@ -395,7 +390,7 @@ def test_data_annotator():
         ASSETS,
         det_model=WEIGHTS_DIR / "yolov8n.pt",
         sam_model=WEIGHTS_DIR / "mobile_sam.pt",
-        output_dir=TMP / "auto_annotate_labels",
+        output_dir=tmp_path / "auto_annotate_labels",
     )
 
 
@@ -501,7 +496,7 @@ def test_utils_ops():
     torch.allclose(boxes, xyxyxyxy2xywhr(xywhr2xyxyxyxy(boxes)), rtol=1e-3)
 
 
-def test_utils_files():
+def test_utils_files(tmp_path):
     """Test file handling utilities."""
     from ultralytics.utils.files import file_age, file_date, get_latest_run, spaces_in_path
 
@@ -509,14 +504,14 @@ def test_utils_files():
     file_date(SOURCE)
     get_latest_run(ROOT / "runs")
 
-    path = TMP / "path/with spaces"
+    path = tmp_path / "path/with spaces"
     path.mkdir(parents=True, exist_ok=True)
     with spaces_in_path(path) as new_path:
         print(new_path)
 
 
 @pytest.mark.slow
-def test_utils_patches_torch_save():
+def test_utils_patches_torch_save(tmp_path):
     """Test torch_save backoff when _torch_save throws RuntimeError."""
     from unittest.mock import patch, MagicMock
     from ultralytics.utils.patches import torch_save
@@ -525,7 +520,7 @@ def test_utils_patches_torch_save():
 
     with patch("ultralytics.utils.patches._torch_save", new=mock):
         with pytest.raises(RuntimeError):
-            torch_save(torch.zeros(1), TMP / "test.pt")
+            torch_save(torch.zeros(1), tmp_path / "test.pt")
 
     assert mock.call_count == 4, "torch_save was not attempted the expected number of times"
 

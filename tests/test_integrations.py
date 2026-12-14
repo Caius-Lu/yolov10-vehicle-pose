@@ -1,18 +1,17 @@
 # Ultralytics YOLO 🚀, AGPL-3.0 license
 
 import contextlib
-from pathlib import Path
+import shutil
 
 import pytest
 
 from ultralytics import YOLO, download
-from ultralytics.utils import ASSETS, DATASETS_DIR, ROOT, SETTINGS, WEIGHTS_DIR
+from ultralytics.utils import ASSETS, DATASETS_DIR, SETTINGS, WEIGHTS_DIR
 from ultralytics.utils.checks import check_requirements
 
 MODEL = WEIGHTS_DIR / "path with spaces" / "yolov8n.pt"  # test spaces in path
 CFG = "yolov8n.yaml"
 SOURCE = ASSETS / "bus.jpg"
-TMP = (ROOT / "../tests/tmp").resolve()  # temp directory for test files
 
 
 @pytest.mark.skipif(not check_requirements("ray", install=False), reason="ray[tune] not installed")
@@ -63,7 +62,7 @@ def test_mlflow_keep_run_active():
 
 
 @pytest.mark.skipif(not check_requirements("tritonclient", install=False), reason="tritonclient[all] not installed")
-def test_triton():
+def test_triton(tmp_path):
     """Test NVIDIA Triton Server functionalities."""
     check_requirements("tritonclient[all]")
     import subprocess
@@ -73,7 +72,7 @@ def test_triton():
 
     # Create variables
     model_name = "yolo"
-    triton_repo = TMP / "triton_repo"  # Triton repo path
+    triton_repo = tmp_path / "triton_repo"  # Triton repo path
     triton_model = triton_repo / model_name  # Triton model path
 
     # Export model to ONNX
@@ -81,7 +80,7 @@ def test_triton():
 
     # Prepare Triton repo
     (triton_model / "1").mkdir(parents=True, exist_ok=True)
-    Path(f).rename(triton_model / "1" / "model.onnx")
+    shutil.copy2(f, triton_model / "1" / "model.onnx")
     (triton_model / "config.pbtxt").touch()
 
     # Define image https://catalog.ngc.nvidia.com/orgs/nvidia/containers/tritonserver
@@ -93,8 +92,10 @@ def test_triton():
     # Run the Triton server and capture the container ID
     container_id = (
         subprocess.check_output(
-            f"docker run -d --rm -v {triton_repo}:/models -p 8000:8000 {tag} tritonserver --model-repository=/models",
-            shell=True,
+            [
+                "docker", "run", "-d", "--rm", "-v", f"{triton_repo}:/models", "-p", "8000:8000", tag,
+                "tritonserver", "--model-repository=/models",
+            ]
         )
         .decode("utf-8")
         .strip()

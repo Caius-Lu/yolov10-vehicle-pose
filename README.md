@@ -1,8 +1,10 @@
-# YOLOv10 Vehicle Pose：用 Codex 构建车辆关键点训练系统
+# YOLOv10 Vehicle Pose · 车辆检测与关键点定位
 
-基于 [THU-MIG/YOLOv10](https://github.com/THU-MIG/yolov10) 扩展的车辆检测与关键点训练系统，面向 CarFusion 单类车辆数据。项目覆盖数据转换与质检、14×3 Pose Head、训练门禁、断点恢复、精度评估、可视化验收、端到端性能分析及部门分享材料。
+在 [YOLOv10](https://github.com/THU-MIG/yolov10) 上加入车辆关键点预测。输入一张图，模型输出车辆位置和关键点。接口保留 14 个点，每个点含横坐标、纵坐标和可见性；本次 CarFusion 标注只有 13 个点可以训练和评价。
 
-> 数据集不在本仓库中。代码、配置、测试、模型权重、实验报告、可视化结果、PPT、演讲稿和 Codex 提示词均已纳入版本管理。
+- **没有 GPU 或数据**：先做下方的[合成样本检查](#快速开始)，验证转换、划分和预览逻辑。
+- **想复现结果**：按[完整指南](README_VEHICLE_POSE.md)准备授权数据，使用已有权重验证，或分阶段训练。
+- **只看实验**：从[验收结论](reports/09_final_acceptance.md)、[指标明细](reports/evaluation/carfusion_baseline_best_metrics.json)和[可视化样本](reports/visualization/review_boxfix/)开始。
 
 ## 结果概览
 
@@ -16,9 +18,9 @@
 | PCK@0.05 / PCK@0.10 | 0.6686 / 0.8525 |
 | NME | 0.05960 |
 | E 盘到 WSL ext4 端到端延迟 | 60.10 → 16.63 ms |
-| 系统吞吐提升 | 3.61×，不改变模型与精度 |
+| 端到端平均延迟之比 | 3.61×，更换数据存储位置，未改网络 |
 
-完整验收结论见 [reports/09_final_acceptance.md](reports/09_final_acceptance.md)。
+**怎么读这些数字？** 车辆框和标注框先一对一匹配，再统计 124,325 个有效关键点。以标注框长边的 5% 为容限，66.86% 的点落在容限内。这个比例不包括没有配对的车辆，不能当作车辆检出率。Pose mAP 是本工程的辅助指标，不是统一标准的车辆关键点成绩。
 
 ![训练曲线](reports/training/final_assets/results.png)
 
@@ -37,7 +39,7 @@ flowchart LR
     I --> J[报告与部门分享]
 ```
 
-训练按 `smoke → overfit → baseline` 推进：先验证链路可运行，再验证模型能在小样本上学习，最后才投入完整训练。Codex 心跳负责定期读取实际进程、GPU、日志、epoch 与结果文件，遇到安全的项目内问题自动修复并续跑，避免重复任务。
+训练按短跑检查、小样本过拟合、全量训练三个阶段推进。一次训练中断后从已有权重恢复，过程见[基线记录](reports/training/06_baseline_report.md)。
 
 ## 主要改动
 
@@ -52,76 +54,35 @@ flowchart LR
 
 ## 快速开始
 
+以下命令适用于 Linux 或 WSL2 的 Bash。只测试数据处理逻辑，无需 CarFusion 原图、预训练权重或 GPU。
+
 ```bash
-git clone git@github.com:Caius-Lu/yolov10-vehicle-pose.git
+git clone https://github.com/Caius-Lu/yolov10-vehicle-pose.git
 cd yolov10-vehicle-pose
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pip install --no-build-isolation -e . pytest
+python3 -m venv .venv-check
+.venv-check/bin/python -m pip install pytest Pillow
+.venv-check/bin/python -m pytest --noconftest -q tests/test_carfusion_pipeline.py
 ```
 
-仓库已包含官方 YOLOv10n 预训练权重和本项目的 baseline / 实验 checkpoint：
+这个[合成数据测试文件](tests/test_carfusion_pipeline.py)单独运行时绕过仓库通用的测试初始化。它不验证模型精度、权重或数据授权。训练使用另一套 `.venv`，见[完整环境说明](README_VEHICLE_POSE.md)。仓库默认依赖版本和[历史 GPU 实验环境](reports/bootstrap/01_bootstrap_report.md)有差异，不能混为一次复现。
 
-- `weights/yolov10n.pt`
-- `outputs/baseline_weights/best.pt`
-- `outputs/baseline_weights/last.pt`
-- `outputs/network_optimization/yolov10n_pose_distilled_512_3e_best.pt`
+## 数据、训练和验证
 
-## 数据准备
+| 目标 | 操作 | 验收依据 |
+| --- | --- | --- |
+| 准备数据 | 按[复现指南](README_VEHICLE_POSE.md)设置自己的归档及解压路径，或者从已解压目录转换 | `conversion_summary.json` 为 `READY`，核对[数据划分](docs/dataset.md)与标注预览 |
+| 验证已有模型 | 选择 `outputs/baseline_weights/best.pt`，用本地验证集运行 `yolo pose val` | 本次验证目录生成 `matched_pose_pairs.json` 和 `vehicle_pose_metrics.json` |
+| 自己训练 | 以 `weights/yolov10n.pt` 为预训练起点，先短跑，再过拟合 32 张图片，最后训练全量 | 核对每一步日志、曲线与预测图，中断时只用本轮实际产生的 `last.pt` 续训 |
 
-CarFusion 数据需自行取得授权并放在本地或远程数据目录，禁止提交原始图片、标签归档、Token 或私密下载链接。
+请自行取得数据授权，不要提交原始数据、私密下载地址或访问凭据。仓库含训练与评估材料，不代表获得数据再分发权限。只加载可信的模型文件。
 
-```bash
-scripts/run_carfusion_pipeline.sh
-```
+![宽图上的车辆框与关键点验收示例](reports/visualization/review_boxfix/4_30728.jpg)
 
-该入口依次完成 COCO 整理、YOLO Pose 转换、质量检查、固定切分和预览生成。详细说明见 [docs/dataset.md](docs/dataset.md)。
+## 性能测量
 
-## 训练与恢复
+固定模型、100 张图片和单张推理，比较两种文件位置。每组 3 轮，每轮 1,000 次。端到端平均耗时从 [挂载盘的 60.10 ms](reports/benchmark/carfusion_baseline_best_boxfix_e2e.json) 降到 [WSL 本地的 16.63 ms](reports/optimization/carfusion_wsl_local_e2e.json)。计时从输入 JPEG 路径到模型返回解析后的结果，包含读图；这个差值不能解释为神经网络本身加速了 3.61 倍。
 
-```bash
-scripts/train_vehicle_pose_smoke.sh
-scripts/train_vehicle_pose_overfit.sh
-scripts/train_vehicle_pose_full.sh
-scripts/resume_vehicle_pose.sh path/to/last.pt
-```
-
-最终 baseline 在 WSL 重启和 Windows E 盘临时丢失后，从 epoch 176 的 `last.pt` 恢复并完成 200 epochs，没有重启实验。训练证据见 [reports/training/06_baseline_report.md](reports/training/06_baseline_report.md)。
-
-## 评估与可视化门禁
-
-```bash
-.venv/bin/yolo pose val \
-  model=outputs/baseline_weights/best.pt \
-  data=ultralytics/cfg/datasets/CarFusion-pose.yaml \
-  device=0
-
-.venv/bin/python scripts/evaluate_vehicle_pose.py \
-  --pairs-json reports/training/matched_pose_pairs.json
-```
-
-固定样本会同时检查 GT、预测框、关键点和置信度。可视化门禁发现并修复了宽图上预测框过大的问题；修复后的代表性结果位于 [reports/visualization/review_boxfix](reports/visualization/review_boxfix)。
-
-![可视化验收样本](reports/visualization/review_boxfix/4_30728.jpg)
-
-## 性能 Benchmark 与优化
-
-```bash
-scripts/benchmark_torch.sh --checkpoint outputs/baseline_weights/best.pt
-scripts/benchmark_end_to_end.sh --checkpoint outputs/baseline_weights/best.pt
-scripts/profile_torch.sh --checkpoint outputs/baseline_weights/best.pt
-```
-
-当前首选优化不是蒸馏，而是将转换后的数据从 `/mnt/e` 暂存到 WSL Linux 文件系统：
-
-```bash
-scripts/stage_carfusion_to_wsl.sh \
-  datasets/CarFusion/yolo_pose \
-  /home/caius/datasets/CarFusion/yolo_pose \
-  reports/optimization/runtime_configs/CarFusion-pose-wsl.yaml
-```
-
-相同模型、权重、精度与 100 张固定图片下，端到端平均延迟从 60.10 ms 降至 16.63 ms。完整边界和证据见 [reports/optimization/08_final_recommendation.md](reports/optimization/08_final_recommendation.md)。蒸馏实验保留为研究记录，但因没有产生部署延迟收益而未作为推荐方案。
+[性能建议](reports/optimization/08_final_recommendation.md)保留了存储位置与蒸馏的对比。[复现指南](README_VEHICLE_POSE.md)列出测速必需的图片清单、独立输出目录和检查步骤。
 
 ### 可选研究：结构化剪枝 + 恢复蒸馏
 
@@ -135,13 +96,13 @@ scripts/stage_carfusion_to_wsl.sh \
 
 具体实现、实验梯度和止损边界见 [docs/pruning_distillation.md](docs/pruning_distillation.md)。当前只交付代码与轻量测试，没有运行新的完整训练，也没有新增精度/耗时结论。
 
-## 测试
+## 完整环境下的回归检查
 
 ```bash
 DEVICE=cuda:0 IMGSZ=640 scripts/validate_project.sh
 ```
 
-最终远程验收中，全量 pytest 通过，Vehicle Pose 回归测试为 9/9。测试源码位于 [tests](tests)。
+[历史验收记录](reports/09_final_acceptance.md)中的 Vehicle Pose 回归结果为 9/9；这是当时的测试集，不是上方合成检查的计数。当前脚本见 [validate_project.sh](scripts/validate_project.sh)，测试文件见 [tests](tests)。
 
 ## 文档与分享材料
 
@@ -162,4 +123,4 @@ DEVICE=cuda:0 IMGSZ=640 scripts/validate_project.sh
 
 ## 上游与许可证
 
-本项目基于 [YOLOv10](https://github.com/THU-MIG/yolov10) 和 Ultralytics 代码扩展。请同时遵守原项目许可证、CarFusion 数据授权条款及仓库中的 [LICENSE](LICENSE)。
+本项目基于 [YOLOv10](https://github.com/THU-MIG/yolov10) 和 Ultralytics 代码扩展。仓库代码许可见 [GNU AGPL v3](LICENSE)。CarFusion 数据与第三方材料的授权须单独核对。
