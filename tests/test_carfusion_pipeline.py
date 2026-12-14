@@ -259,3 +259,30 @@ def test_conversion_can_defer_image_verification_to_the_quality_gate(tmp_path):
 
     assert summary["status"] == "READY"
     assert summary["image_verification"] == "deferred_to_quality_gate"
+
+
+@pytest.mark.parametrize(
+    "images,labels,problem",
+    [
+        (["car.jpg"], ["other.txt"], "missing label for image: car"),
+        (["car.jpg", "car.png"], ["car.txt", "other.txt"], "duplicate image stem: car"),
+    ],
+)
+def test_quality_checker_rejects_unpaired_files_even_when_counts_match(tmp_path, images, labels, problem):
+    (tmp_path / "conversion_summary.json").write_text(
+        json.dumps({"images": len(images), "annotations": len(labels)}), encoding="utf-8"
+    )
+    (tmp_path / "split_summary.json").write_text(json.dumps({"groups": {"train": ["scene"]}}), encoding="utf-8")
+    image_dir, label_dir = tmp_path / "images/train", tmp_path / "labels/train"
+    image_dir.mkdir(parents=True)
+    label_dir.mkdir(parents=True)
+    for name in images:
+        Image.new("RGB", (100, 80)).save(image_dir / name)
+    for name in labels:
+        (label_dir / name).write_text("0 0.5 0.5 0.5 0.5" + " 0 0 0" * 14 + "\n", encoding="utf-8")
+
+    quality = check_dataset(tmp_path)
+
+    assert quality["status"] == "ERROR"
+    assert f"train: {problem}" in quality["errors"]
+    assert "train: missing image for label: other" in quality["errors"]

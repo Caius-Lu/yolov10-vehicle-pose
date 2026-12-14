@@ -66,6 +66,16 @@ def check_dataset(root):
         image_sizes = {}
         if len(images) != len(labels):
             errors.append(f"{split_name}: image/label count mismatch {len(images)} != {len(labels)}")
+        # Equal totals can hide renamed labels or two images sharing a label.
+        image_stems = Counter(image.stem for image in images)
+        label_stems = {label.stem for label in labels}
+        for stem, count in image_stems.items():
+            if count > 1:
+                errors.append(f"{split_name}: duplicate image stem: {stem}")
+            if stem not in label_stems:
+                errors.append(f"{split_name}: missing label for image: {stem}")
+        for stem in sorted(label_stems - image_stems.keys()):
+            errors.append(f"{split_name}: missing image for label: {stem}")
         for image in images:
             try:
                 with Image.open(image) as opened:
