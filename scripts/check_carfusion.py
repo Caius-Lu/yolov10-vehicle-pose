@@ -12,6 +12,8 @@ from PIL import Image
 
 
 BBOX_SERIALIZATION_TOLERANCE = 1e-6
+# Match ultralytics/data/utils.py::IMG_FORMATS without importing PyTorch for this offline check.
+TRAINING_IMAGE_FORMATS = {"bmp", "dng", "jpeg", "jpg", "mpo", "png", "tif", "tiff", "webp", "pfm"}
 
 
 def _describe(values):
@@ -79,6 +81,11 @@ def check_dataset(root):
         for image in images:
             try:
                 with Image.open(image) as opened:
+                    if (
+                        image.suffix[1:].lower() not in TRAINING_IMAGE_FORMATS
+                        or opened.format.lower() not in TRAINING_IMAGE_FORMATS
+                    ):
+                        errors.append(f"{split_name}: unsupported training image: {image.name} ({opened.format})")
                     image_sizes[image.stem] = opened.size
                     opened.verify()
             except Exception as exc:
