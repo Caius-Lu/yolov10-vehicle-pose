@@ -286,3 +286,22 @@ def test_quality_checker_rejects_unpaired_files_even_when_counts_match(tmp_path,
     assert quality["status"] == "ERROR"
     assert f"train: {problem}" in quality["errors"]
     assert "train: missing image for label: other" in quality["errors"]
+
+
+@pytest.mark.parametrize(
+    "filename,format_name,expected",
+    [("car.JPG", "JPEG", "PASS"), ("car.bin", "JPEG", "ERROR"), ("car.jpg", "GIF", "ERROR")],
+)
+def test_quality_checker_matches_training_image_formats(tmp_path, filename, format_name, expected):
+    (tmp_path / "conversion_summary.json").write_text('{"images": 1, "annotations": 0}', encoding="utf-8")
+    (tmp_path / "split_summary.json").write_text('{"groups": {"train": ["scene"]}}', encoding="utf-8")
+    (tmp_path / "images/train").mkdir(parents=True)
+    (tmp_path / "labels/train").mkdir(parents=True)
+    Image.new("RGB", (24, 28)).save(tmp_path / "images/train" / filename, format=format_name)
+    (tmp_path / "labels/train/car.txt").write_text("", encoding="utf-8")  # Valid background image.
+
+    result = check_dataset(tmp_path)
+
+    assert result["status"] == expected
+    if expected == "ERROR":
+        assert any("unsupported training image" in error and filename in error for error in result["errors"])
